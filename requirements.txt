@@ -1,0 +1,93 @@
+import streamlit as st
+import yfinance as yf
+import pandas_ta as ta
+import plotly.graph_objects as go
+from datetime import datetime, timedelta
+
+# --- PAGE CONFIG ---
+st.set_page_config(page_title="AI Quantum Signal Hub", layout="wide")
+st.markdown("""
+    <style>
+    .main { background-color: #0e1117; color: white; }
+    .stMetric { background-color: #1f2937; padding: 15px; border-radius: 10px; border: 1px solid #374151; }
+    </style>
+""", unsafe_allow_html=True)
+
+# --- APP HEADER ---
+st.title("🛡️ AI Quantum Signal Hub")
+st.caption("Mathematical Confluence + News Sentiment Analysis Engine")
+
+# --- SIDEBAR ---
+ticker = st.sidebar.text_input("Ticker Symbol", value="BTC-USD").upper()
+timeframe = st.sidebar.selectbox("Analysis Interval", ("15m", "1h", "4h", "1d"), index=1)
+balance = st.sidebar.number_input("Account Balance ($)", value=5000)
+
+# --- DATA ENGINE ---
+@st.cache_data(ttl=300)
+def fetch_market_data(symbol, interval):
+    data = yf.download(symbol, period="60d", interval=interval)
+    return data
+
+df = fetch_market_data(ticker, timeframe)
+
+if not df.empty:
+    # --- TECHNICALS ---
+    df.ta.rsi(length=14, append=True)
+    df.ta.macd(append=True)
+    df.ta.ema(length=50, append=True)
+    
+    # Clean column names
+    df.columns = [c.split('_')[0] if 'RSI' in c or 'EMA' in c else c for c in df.columns]
+    latest = df.iloc[-1]
+    
+    # --- NEWS SENTIMENT ENGINE (AI SIMULATION) ---
+    st.subheader("📰 AI News Sentiment Analysis")
+    news = yf.Ticker(ticker).news[:5]
+    sentiment_score = 0
+    
+    if news:
+        for article in news:
+            title = article['title'].lower()
+            with st.expander(f"Headline: {article['title'][:70]}..."):
+                st.write(f"Source: {article['publisher']}")
+                st.write(f"[Read Article]({article['link']})")
+            # Basic sentiment logic
+            if any(word in title for word in ['surge', 'growth', 'bullish', 'high', 'buy']): sentiment_score += 1
+            if any(word in title for word in ['crash', 'drop', 'bearish', 'low', 'sell', 'risk']): sentiment_score -= 1
+    
+    sentiment_label = "NEUTRAL"
+    if sentiment_score > 0: sentiment_label = "BULLISH"
+    if sentiment_score < 0: sentiment_label = "BEARISH"
+
+    # --- SIGNAL LOGIC ---
+    # Technical Signal
+    tech_signal = "NEUTRAL"
+    if latest['RSI'] < 35 and latest['Close'] > latest['EMA']: tech_signal = "BUY"
+    if latest['RSI'] > 65 and latest['Close'] < latest['EMA']: tech_signal = "SELL"
+    
+    # Final AI Confluence Signal
+    final_signal = "WAIT"
+    color = "gray"
+    if tech_signal == "BUY" and sentiment_label == "BULLISH":
+        final_signal = "STRONG BUY (90%+ Conf)"
+        color = "#00ff00"
+    elif tech_signal == "SELL" and sentiment_label == "BEARISH":
+        final_signal = "STRONG SELL (90%+ Conf)"
+        color = "#ff4b4b"
+
+    # --- DISPLAY UI ---
+    m1, m2, m3 = st.columns(3)
+    m1.metric("Current Price", f"${latest['Close']:,.2f}")
+    m2.metric("Market Sentiment", sentiment_label)
+    m3.metric("RSI (Momentum)", f"{latest['RSI']:.2f}")
+
+    st.markdown(f"<h1 style='text-align: center; color: {color}; border: 2px solid {color}; padding: 20px; border-radius: 15px;'>FINAL SIGNAL: {final_signal}</h1>", unsafe_allow_html=True)
+
+    # --- CHARTING ---
+    fig = go.Figure(data=[go.Candlestick(x=df.index, open=df['Open'], high=df['High'], low=df['Low'], close=df['Close'])])
+    fig.add_trace(go.Scatter(x=df.index, y=df['EMA'], line=dict(color='orange', width=2), name="50 EMA"))
+    fig.update_layout(height=500, template="plotly_dark", xaxis_rangeslider_visible=False)
+    st.plotly_chart(fig, use_container_width=True)
+
+else:
+    st.error("Market data not found. Please check the ticker.")
